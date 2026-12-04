@@ -823,41 +823,45 @@ namespace BLTAdoptAHero
         #region Public API
 
         /// <summary>
-        /// Called after a peace between f1 and f2 has taken effect. Rebuilds any tracked war
-        /// that spanned the two so it only keeps participants still at war with the other side,
-        /// re-rooting the record if a main participant dropped out. Removes it if nobody is left.
+        /// Replaces affected coalitions with the individual wars still active after peace.
+        /// A coalition record treats every member on one side as an enemy of every member on the other.
         /// </summary>
         public void ReconcileWarsAfterPeace(IFaction f1, IFaction f2)
         {
-            foreach (var kvp in _wars.ToList())
-            {
-                var war = kvp.Value;
-                bool opposed = (war.IsAttackerSide(f1) && war.IsDefenderSide(f2))
-                            || (war.IsDefenderSide(f1) && war.IsAttackerSide(f2));
-                if (!opposed) continue;
+            var affected = _wars
+                .Where(entry => (entry.Value.IsAttackerSide(f1) && entry.Value.IsDefenderSide(f2))
+                             || (entry.Value.IsDefenderSide(f1) && entry.Value.IsAttackerSide(f2)))
+                .ToDictionary(entry => entry.Key, entry => entry.Value);
 
+            foreach (var key in affected.Keys)
+                _wars.Remove(key);
+
+            foreach (var war in affected.Values)
+            {
                 var attackers = new[] { war.GetAttacker() }.Concat(war.GetAttackerAllies())
-                    .Where(f => f != null).ToList();
+                    .Where(f => f != null);
                 var defenders = new[] { war.GetDefender() }.Concat(war.GetDefenderAllies())
                     .Where(f => f != null).ToList();
+                foreach (var attacker in attackers)
+                {
+                    foreach (var defender in defenders)
+                    {
+                        if (!attacker.IsAtWarWith(defender)) continue;
+                        var key = MakeKey(attacker, defender);
+                        if (_wars.ContainsKey(key)) continue;
 
-                // Keep only members that still fight someone on the other side.
-                var liveA = attackers.Where(a => defenders.Any(d => a.IsAtWarWith(d))).ToList();
-                var liveD = defenders.Where(d => attackers.Any(a => a.IsAtWarWith(d))).ToList();
-
-                _wars.Remove(kvp.Key);
-                if (liveA.Count == 0 || liveD.Count == 0) continue; // war is really over
-
-                var mainA = liveA.FirstOrDefault(a => a.StringId == war.Attacker1Id) ?? liveA[0];
-                var mainD = liveD.FirstOrDefault(d => d.StringId == war.Defender1Id) ?? liveD[0];
-
-                var rebuilt = new BLTWar(mainA, mainD) { StartDate = war.StartDate };
-                foreach (var a in liveA.Where(a => a != mainA)) rebuilt.AddAttackerAlly(a);
-                foreach (var d in liveD.Where(d => d != mainD)) rebuilt.AddDefenderAlly(d);
-
-                var key = MakeKey(mainA, mainD);
-                if (key != null && !_wars.ContainsKey(key))
-                    _wars[key] = rebuilt;
+                        if (affected.TryGetValue(key, out var previous))
+                        {
+                            // Preserve the actual start date and sides when this pair had a record.
+                            _wars.Add(key, new BLTWar(previous.GetAttacker(), previous.GetDefender())
+                                { StartDate = previous.StartDate });
+                        }
+                        else
+                        {
+                            _wars.Add(key, new BLTWar(attacker, defender) { StartDate = war.StartDate });
+                        }
+                    }
+                }
             }
         }
 
