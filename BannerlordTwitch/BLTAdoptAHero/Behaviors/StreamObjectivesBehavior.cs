@@ -176,22 +176,23 @@ namespace BLTAdoptAHero.Behaviors
 
         private void Complete()
         {
-            if (Active == null || Active.RewardsGranted) return;
-            Active.Status = StreamObjectiveStatus.Completed;
-            Active.FinishedAt = CampaignTime.Now.ToString();
-            Active.RewardsGranted = true;
+            // Once marked completed, the Active property no longer returns this objective.
+            var completed = Active;
+            if (completed == null || completed.RewardsGranted) return;
+            completed.Status = StreamObjectiveStatus.Completed;
+            completed.FinishedAt = CampaignTime.Now.ToString();
+            completed.RewardsGranted = true;
             int rewarded = 0;
-            foreach (var contribution in Active.Contributors.Values.Where(c => c.Amount > 0))
+            foreach (var contribution in completed.Contributors.Values.Where(c => c.Amount > 0))
             {
                 Hero hero = BLTAdoptAHeroCampaignBehavior.Current.GetAdoptedHero(contribution.Owner);
                 if (hero == null || hero.IsDead) continue;
-                if (Active.GoldReward > 0) BLTAdoptAHeroCampaignBehavior.Current.ChangeHeroGold(hero, Active.GoldReward);
-                if (Active.XPReward > 0) SkillXP.ImproveSkill(hero, Active.XPReward, SkillsEnum.All, auto: true);
+                if (completed.GoldReward > 0) BLTAdoptAHeroCampaignBehavior.Current.ChangeHeroGold(hero, completed.GoldReward);
+                if (completed.XPReward > 0) SkillXP.ImproveSkill(hero, completed.XPReward, SkillsEnum.All, auto: true);
                 rewarded++;
             }
-            Log.LogFeedEvent($"Stream objective completed! {rewarded} contributors received {Active.GoldReward} gold and {Active.XPReward} XP.");
-            AddHistory(Active);
-            Publish();
+            Log.LogFeedEvent($"Stream objective completed! {rewarded} contributors received {completed.GoldReward} gold and {completed.XPReward} XP.");
+            AddHistory(completed);
         }
 
         private void AddHistory(StreamObjectiveState item)
